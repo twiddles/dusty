@@ -24,25 +24,27 @@ type DirInfo struct {
 
 // Model represents the application state
 type model struct {
-	rootDir        *DirInfo
-	currentDir     *DirInfo
-	cursor         int
-	scanning       bool
-	scanError      error
-	width          int
-	height         int
-	startTime      time.Time
-	sortBy         string // "size" or "name"
-	statusMsg      string
-	statusExpiry   time.Time
-	deleting       bool
-	deleteSpinner  int
-	deleteTarget   *DirInfo
-	deleteFilename string
-	scanProgress   *DirInfo // Current state during scanning
-	filesScanned   int
-	dirsScanned    int
-	totalSize      int64
+	rootDir           *DirInfo
+	currentDir        *DirInfo
+	cursor            int
+	scanning          bool
+	scanError         error
+	width             int
+	height            int
+	startTime         time.Time
+	sortBy            string // "size" or "name"
+	statusMsg         string
+	statusExpiry      time.Time
+	deleting          bool
+	deleteSpinner     int
+	deleteTarget      *DirInfo
+	deleteFilename    string
+	scanProgress      *DirInfo // Current state during scanning
+	filesScanned      int
+	dirsScanned       int
+	totalSize         int64
+	confirmingDelete  bool
+	deleteCandidate   *DirInfo
 }
 
 type scanCompleteMsg struct {
@@ -301,6 +303,27 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
+		// Handle confirmation dialog
+		if m.confirmingDelete {
+			switch msg.String() {
+			case "y", "Y":
+				// Confirm deletion
+				m.confirmingDelete = false
+				m.deleteTarget = m.deleteCandidate
+				m.deleteFilename = filepath.Base(m.deleteTarget.Path)
+				m.deleting = true
+				m.deleteSpinner = 0
+				m.deleteCandidate = nil
+				return m, tea.Batch(deleteFile(m.deleteTarget), deleteProgress())
+			case "n", "N", "esc", "q":
+				// Cancel deletion
+				m.confirmingDelete = false
+				m.deleteCandidate = nil
+				return m, nil
+			}
+			return m, nil
+		}
+
 		switch msg.String() {
 		case "ctrl+c", "q":
 			return m, tea.Quit
@@ -353,13 +376,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = 0
 
 		case "d":
-			// Delete file/folder asynchronously
+			// Show delete confirmation dialog
 			if m.currentDir != nil && len(m.currentDir.Children) > 0 {
-				m.deleteTarget = m.currentDir.Children[m.cursor]
-				m.deleteFilename = filepath.Base(m.deleteTarget.Path)
-				m.deleting = true
-				m.deleteSpinner = 0
-				return m, tea.Batch(deleteFile(m.deleteTarget), deleteProgress())
+				m.deleteCandidate = m.currentDir.Children[m.cursor]
+				m.confirmingDelete = true
 			}
 		}
 	}
@@ -498,9 +518,18 @@ func (m model) View() string {
 		b.WriteString("\n")
 	}
 
-	// Status message, delete spinner, or help text
+	// Status message, delete spinner, confirmation dialog, or help text
 	b.WriteString("\n")
-	if m.deleting {
+	if m.confirmingDelete {
+		// Show confirmation dialog
+		itemName := filepath.Base(m.deleteCandidate.Path)
+		itemType := "file"
+		if m.deleteCandidate.IsDir {
+			itemType = "directory"
+		}
+		confirmMsg := fmt.Sprintf("Delete %s '%s' (%s)? [y/N]", itemType, itemName, formatSize(m.deleteCandidate.Size))
+		b.WriteString(errorStyle.Render("  " + confirmMsg))
+	} else if m.deleting {
 		spinner := spinnerFrames[m.deleteSpinner]
 		deleteMsg := fmt.Sprintf("%s Deleting %s...", spinner, m.deleteFilename)
 		b.WriteString(sizeStyle.Render(deleteMsg))
