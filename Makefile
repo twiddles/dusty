@@ -47,7 +47,14 @@ build-all: ## Build for all platforms (Linux, macOS, Windows)
 	@echo "Done! Binaries are in dist/"
 	@ls -lh dist/
 
-release: clean test build-all ## Run tests, clean, and build for all platforms
+release: ## Tag and push a release; GoReleaser publishes it (usage: make release VERSION=v0.7.0)
+ifndef VERSION
+	$(error VERSION is required, e.g. make release VERSION=v0.7.0)
+endif
+	go test ./...
+	git tag -a $(VERSION) -m "Release $(VERSION)"
+	git push origin $(VERSION)
+	@echo $(VERSION) pushed - GitHub Actions (GoReleaser) is now building and publishing the release
 
 fmt: ## Format Go code
 	go fmt ./...
