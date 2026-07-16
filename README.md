@@ -2,7 +2,7 @@
 
 **D**irectory **U**sage **ST**atistics s**Y**stem
 
-A beautiful terminal-based directory size analyzer, similar to Linux's `du` command or Windows TreeSize Free. Built with Go and features an interactive TUI (Terminal User Interface).
+A fast, safe, terminal-based directory size analyzer — like `ncdu` or TreeSize, built with Go and Bubble Tea. Scan a directory, see where the space went, and reclaim it without leaving the terminal.
 
 ## Screenshot
 
@@ -10,31 +10,32 @@ A beautiful terminal-based directory size analyzer, similar to Linux's `du` comm
 
 ## Features
 
-- **Recursive Directory Scanning**: Calculates cumulative storage usage for all folders and files
-- **Interactive Navigation**: Browse through your directory tree with keyboard controls
-- **Visual Size Bars**: See relative sizes at a glance with progress bars
-- **Multiple Sort Options**: Sort by size or name
-- **Colorful Display**: Syntax-highlighted output with distinct colors for directories and files
-- **Human-Readable Sizes**: Automatic formatting (B, KB, MB, GB, TB, PB, EB)
-- **Percentage Display**: Shows what percentage each item takes of its parent directory
-- **Fast Performance**: Concurrent scanning for quick results
+- **Parallel scanning** — a bounded worker pool reads directories concurrently (25–70× faster than a sequential walk in our benchmarks); metadata is reused straight from the directory read where the OS provides it (free on Windows), elsewhere one `lstat` per file
+- **Safe by default** — symlinks, junctions and other reparse points are never followed: no cycles, no double counting, and deletes can never reach outside the scanned tree
+- **Delete to trash** — `d` moves items to the Recycle Bin (Windows) / Trash (macOS, freedesktop.org spec on Linux); `D` deletes permanently, and large permanent deletes require typing the item's name
+- **Live scan progress** — smooth spinner, live file/dir/byte counters, the directory currently being read, and the largest completed items so far
+- **Readable bars** — size bars scale to the largest sibling with ⅛-cell resolution, so relative sizes stay visible even in flat directories
+- **Item counts** — every directory shows its cumulative number of descendants
+- **ncdu-style keymap** — paging, `g`/`G`, sort by size or name with same-key reversal, rescan, help overlay, mouse wheel
+- **Error visibility** — unreadable directories are marked with `!` and counted in the header instead of silently shown as empty
+- **Adapts to your terminal** — light and dark color schemes, responsive layout, name truncation, cursor marker that survives `NO_COLOR`
+- **Human-readable IEC sizes** — B, KiB, MiB, GiB, TiB (the math is base-1024, so the labels say so)
+- **Honest accounting** — on Linux/macOS sizes are allocated disk usage (`st_blocks`, like `du`), so sparse files and `/proc` pseudo-files don't inflate totals; Windows uses apparent size
 
 ## Installation
 
 ### Download Pre-built Binary (Recommended)
 
-Download the latest release for your platform from the [Releases page](https://github.com/twiddles/dusty/releases).
+Grab the archive for your platform from the [Releases page](https://github.com/twiddles/dusty/releases) (e.g. `dusty_Linux_x86_64.tar.gz`, `dusty_Darwin_arm64.tar.gz`, `dusty_Windows_x86_64.zip`).
 
 **Linux/macOS:**
 ```bash
-# Download and install (replace URL with actual release URL and platform)
-curl -L https://github.com/twiddles/dusty/releases/latest/download/dusty-linux-amd64 -o dusty
-chmod +x dusty
+curl -L https://github.com/twiddles/dusty/releases/latest/download/dusty_Linux_x86_64.tar.gz | tar -xz dusty
 sudo mv dusty /usr/local/bin/
 ```
 
 **Windows:**
-Download the `.exe` file and add it to your PATH.
+Download the `.zip`, extract `dusty.exe`, and add it to your PATH.
 
 ### Install with Go
 
@@ -45,124 +46,92 @@ go install github.com/twiddles/dusty@latest
 ### Build from Source
 
 ```bash
-# Clone the repository
 git clone https://github.com/twiddles/dusty.git
 cd dusty
-
-# Build the binary
 go build -o dusty
-
-# Optional: Install to your PATH
-go install
 ```
 
 ## Usage
 
-### Basic Usage
-
-Scan the current directory:
 ```bash
-./dusty
+dusty                     # scan the current directory
+dusty ~/Documents         # scan a specific directory
+dusty --exclude node_modules --exclude .git ~/projects
+dusty --no-hidden ~       # skip dot-files and dot-directories
+dusty --threads 64 /mnt/nas   # more concurrent reads for high-latency storage
+dusty --version
 ```
 
-Scan a specific directory:
-```bash
-./dusty /path/to/directory
-```
+### Flags
 
-Or if installed:
-```bash
-dusty ~/Documents
-```
+| Flag | Effect |
+|------|--------|
+| `--exclude <glob>` | Skip entries whose name matches the glob (repeatable) |
+| `--no-hidden` | Skip hidden (dot-prefixed) files and directories |
+| `--threads <n>` | Max concurrent directory reads (default: 4×CPU; try 64+ for network drives, 2–4 for spinning disks) |
+| `--version` | Print version and exit |
 
 ### Keyboard Controls
 
 | Key | Action |
 |-----|--------|
-| `↑` / `k` | Move cursor up |
-| `↓` / `j` | Move cursor down |
+| `↑` / `k`, `↓` / `j` | Move cursor |
 | `→` / `Enter` / `l` | Enter selected directory |
 | `←` / `Backspace` / `h` | Go back to parent directory |
-| `d` | Delete highlighted file or folder |
-| `s` | Toggle sort (size/name) |
-| `Home` | Return to root directory |
-| `q` / `Ctrl+C` | Quit application |
+| `PgUp` / `PgDn` | Page up / down |
+| `g` / `Home`, `G` / `End` | Jump to top / bottom |
+| `~` | Jump back to the scan root |
+| `d` | Move selected item to trash (with confirmation) |
+| `D` | Delete permanently (large items require typing the name) |
+| `s` | Sort by size (press again to reverse) |
+| `n` | Sort by name (press again to reverse) |
+| `r` | Rescan the current directory |
+| `?` | Help overlay |
+| Mouse wheel | Scroll |
+| `q` / `Ctrl+C` | Quit |
 
-## How It Works
+### Reading the display
 
-1. **Scanning Phase**: The application recursively walks through the directory tree, calculating the size of each file and aggregating sizes up the tree
-2. **Interactive Display**: Uses Bubble Tea framework for a smooth TUI experience
-3. **Navigation**: You can drill down into directories to see their contents and sizes
-4. **Sorting**: Toggle between sorting by size (largest first) or alphabetically by name
+```
+▸  285.4 MiB  23.1% ▕█████████▎ ▏    1,204  node_modules/
+```
+
+size · percent of parent · bar relative to the largest sibling · item count · name.
+Marks: `/` directory · `@` symlink (not followed) · `!` unreadable.
 
 ## Technical Details
 
-- **Language**: Go 1.21+
-- **UI Framework**: [Bubble Tea](https://github.com/charmbracelet/bubbletea) - Terminal UI framework
-- **Styling**: [Lip Gloss](https://github.com/charmbracelet/lipgloss) - Style definitions for terminal output
-- **Architecture**: Clean separation between data model and view
-
-## Dependencies
-
-```
-github.com/charmbracelet/bubbletea v1.3.10
-github.com/charmbracelet/lipgloss v1.1.0
-```
-
-## Project Structure
-
-```
-dusty/
-├── main.go                        # Main application code
-├── go.mod                         # Go module definition
-├── go.sum                         # Dependency checksums
-├── Makefile                       # Build automation
-├── .goreleaser.yml               # GoReleaser configuration
-├── .github/workflows/            # GitHub Actions for releases
-├── LICENSE                        # MIT License
-└── README.md                     # This file
-```
-
-## Development
-
-### Build Commands
-
-```bash
-make build        # Build for current platform
-make build-all    # Build for all platforms (Linux, macOS, Windows)
-make install      # Install to $GOPATH/bin
-make test         # Run tests
-make clean        # Remove build artifacts
-make help         # Show all available commands
-```
-
-**Note for Windows users:** If you don't have `make`, you can build directly with:
-```bash
-go build -o dusty.exe
-```
-
-## Performance Tips
-
-- For very large directory trees (millions of files), the initial scan may take some time
-- The application skips directories it doesn't have permission to access
-- Symbolic links are followed, which may lead to duplicate counting if they point within the scanned tree
+- **Language**: Go 1.24+
+- **UI**: [Bubble Tea](https://github.com/charmbracelet/bubbletea) + [Lip Gloss](https://github.com/charmbracelet/lipgloss)
+- **Scanner**: bounded-concurrency directory walker; every directory is scanned by exactly one goroutine and progress is published only through atomic counters and immutable snapshots, so the UI and scanner share no mutable state
+- **Memory**: nodes store base names only (full paths are reconstructed on demand), keeping large trees cheap
 
 ## Limitations
 
-- Does not detect hard links (files may be counted multiple times)
-- Symbolic links are treated as regular files/directories
-- Requires read permissions for all directories you want to scan
+- Hard links are counted once per link (no inode deduplication)
+- On Windows, sizes are apparent (logical) sizes — sparse or NTFS-compressed files may show larger than the space they occupy; on Linux/macOS allocated disk usage is reported instead
+- Trash requires the target to be on the same volume as the trash directory on macOS/Linux; cross-volume items report a clear error and can be deleted permanently with `D`
+- On Windows volumes without a Recycle Bin (network drives, some removable media), `d` refuses rather than silently deleting — use `D` there
 
-## Contributing
+## Non-goals
 
-Feel free to open issues or submit pull requests with improvements!
+Dusty aims to be small, safe and fast — not WizTree. Raw MFT parsing, archive browsing, export formats, config files and treemaps are intentionally out of scope.
+
+## Development
+
+```bash
+make build        # Build for current platform
+make test         # Run tests
+make lint         # Format and vet
+make help         # All targets
+```
+
+Releases are cut by GoReleaser on `v*` tags (`.github/workflows/goreleaser.yml`).
 
 ## License
 
-MIT License - Feel free to use this project for any purpose.
+MIT License — see [LICENSE](LICENSE).
 
 ## Credits
 
-Built with:
-- [Bubble Tea](https://github.com/charmbracelet/bubbletea) by Charm
-- [Lip Gloss](https://github.com/charmbracelet/lipgloss) by Charm
+Built with [Bubble Tea](https://github.com/charmbracelet/bubbletea) and [Lip Gloss](https://github.com/charmbracelet/lipgloss) by Charm.

@@ -19,7 +19,7 @@ install: ## Install binary to $GOPATH/bin
 	go install $(LDFLAGS)
 
 run: ## Run the application on current directory
-	go run main.go
+	go run .
 
 test: ## Run tests
 	go test -v ./...

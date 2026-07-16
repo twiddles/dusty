@@ -1,9 +1,14 @@
-name: Release
+# DEPRECATED: superseded by goreleaser.yml.
+#
+# This workflow used to fire on every v* tag alongside goreleaser.yml. Both
+# published to the same GitHub release with different artifact names and
+# release notes, racing nondeterministically. GoReleaser now owns releases
+# (archives, checksums, changelog, version injection); this workflow is kept
+# only for manual raw-binary builds and can safely be deleted.
+name: Release (manual, deprecated)
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
