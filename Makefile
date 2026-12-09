@@ -1,73 +1,58 @@
-.PHONY: build install clean test run build-all release help
+.PHONY: help build install run test clean build-all release fmt vet lint deps upgrade-deps
+CARGO ?= $(if $(shell command -v cargo),cargo,$(HOME)/.cargo/bin/cargo)
+CARGO_TARGET_DIR ?= target
+export CARGO_TARGET_DIR
+EXE := $(if $(filter Windows_NT,$(OS)),.exe)
+TARGETS := x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-pc-windows-msvc
 
-# Binary name
-BINARY_NAME=dusty
-
-# Build flags
-LDFLAGS=-ldflags="-s -w"
-
-help: ## Show this help message
-	@echo 'Usage: make [target]'
-	@echo ''
-	@echo 'Available targets:'
+help: ## Show the available targets
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  %-15s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build: ## Build binary for current platform
-	go build $(LDFLAGS) -o $(BINARY_NAME)
+build: ## Build a release binary in the project root
+	$(CARGO) build --release --locked
+	install -m 755 "$(CARGO_TARGET_DIR)/release/dusty$(EXE)" dusty$(EXE)
 
-install: ## Install binary to $GOPATH/bin
-	go install $(LDFLAGS)
+install: ## Install dusty into Cargo's bin directory
+	$(CARGO) install --locked --path .
 
-run: ## Run the application on current directory
-	go run .
+run: ## Run Dusty in the current directory
+	$(CARGO) run --locked
 
-test: ## Run tests
-	go test -v ./...
+test: ## Run the test suite
+	$(CARGO) test --locked
 
-clean: ## Remove built binaries and dist directory
-	rm -f $(BINARY_NAME)
-	rm -f $(BINARY_NAME)-*
+fmt: ## Format the Rust source
+	$(CARGO) fmt --all
+
+vet: ## Check all targets with Clippy
+	$(CARGO) clippy --locked --all-targets -- -D warnings
+
+lint: vet ## Check formatting and run Clippy
+	$(CARGO) fmt --all -- --check
+
+deps: ## Download the locked dependencies
+	$(CARGO) fetch --locked
+
+upgrade-deps: ## Update the locked dependencies
+	$(CARGO) update
+
+build-all: ## Build release binaries for TARGETS (requires each target's linker and SDK)
+	@mkdir -p dist
+	@set -e; for target in $(TARGETS); do \
+		$(CARGO) build --locked --release --target "$$target"; \
+		case "$$target" in aarch64-*) arch=arm64 ;; x86_64-*) arch=amd64 ;; *) arch=$${target%%-*} ;; esac; \
+		case "$$target" in *windows*) os=windows; exe=.exe ;; *darwin*) os=darwin; exe= ;; *linux*) os=linux; exe= ;; *) os=$$target; exe= ;; esac; \
+		install -m 755 "$(CARGO_TARGET_DIR)/$$target/release/dusty$$exe" "dist/dusty-$$os-$$arch$$exe"; \
+	done
+
+clean: ## Remove build output
+	$(CARGO) clean
+	rm -f dusty dusty.exe
 	rm -rf dist/
 
-build-all: ## Build for all platforms (Linux, macOS, Windows)
-	@echo "Building for all platforms..."
-	@mkdir -p dist
-	@echo "Building for Linux amd64..."
-	@GOOS=linux GOARCH=amd64 go build $(LDFLAGS) -o dist/$(BINARY_NAME)-linux-amd64
-	@echo "Building for Linux arm64..."
-	@GOOS=linux GOARCH=arm64 go build $(LDFLAGS) -o dist/$(BINARY_NAME)-linux-arm64
-	@echo "Building for macOS amd64..."
-	@GOOS=darwin GOARCH=amd64 go build $(LDFLAGS) -o dist/$(BINARY_NAME)-darwin-amd64
-	@echo "Building for macOS arm64..."
-	@GOOS=darwin GOARCH=arm64 go build $(LDFLAGS) -o dist/$(BINARY_NAME)-darwin-arm64
-	@echo "Building for Windows amd64..."
-	@GOOS=windows GOARCH=amd64 go build $(LDFLAGS) -o dist/$(BINARY_NAME)-windows-amd64.exe
-	@echo "Building for Windows arm64..."
-	@GOOS=windows GOARCH=arm64 go build $(LDFLAGS) -o dist/$(BINARY_NAME)-windows-arm64.exe
-	@echo "Done! Binaries are in dist/"
-	@ls -lh dist/
-
-release: ## Tag and push a release; GoReleaser publishes it (usage: make release VERSION=v0.7.0)
+release: test ## Tag and push a release (make release VERSION=vX.Y.Z)
 ifndef VERSION
-	$(error VERSION is required, e.g. make release VERSION=v0.7.0)
+	$(error VERSION is required, e.g. make release VERSION=v0.8.0)
 endif
-	go test ./...
-	git tag -a $(VERSION) -m "Release $(VERSION)"
-	git push origin $(VERSION)
-	@echo $(VERSION) pushed - GitHub Actions (GoReleaser) is now building and publishing the release
-
-fmt: ## Format Go code
-	go fmt ./...
-
-vet: ## Run go vet
-	go vet ./...
-
-lint: fmt vet ## Run formatting and vetting
-
-deps: ## Download dependencies
-	go mod download
-	go mod tidy
-
-upgrade-deps: ## Upgrade all dependencies
-	go get -u ./...
-	go mod tidy
+	git tag -a "$(VERSION)" -m "Release $(VERSION)"
+	git push origin "$(VERSION)"

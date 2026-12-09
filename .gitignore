@@ -1,41 +1,13 @@
-# Binaries for programs and plugins
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
+/target/
+/dist/
+/dusty
+/dusty.exe
+/dusty-*
 
-# Test binary, built with `go test -c`
-*.test
-
-# Output of the go coverage tool
-*.out
-coverage.out
-coverage.txt
-coverage.html
-
-# Go workspace file
-go.work
-
-# Dependency directories
-vendor/
-
-# Built binary
-dusty
-dusty-*
-treesize
-treesize-*
-
-# Build output
-dist/
-
-# IDE specific files
 .claude/
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
-
-# macOS
 .DS_Store

@@ -1,58 +1,75 @@
-# DEPRECATED: superseded by goreleaser.yml.
-#
-# This workflow used to fire on every v* tag alongside goreleaser.yml. Both
-# published to the same GitHub release with different artifact names and
-# release notes, racing nondeterministically. GoReleaser now owns releases
-# (archives, checksums, changelog, version injection); this workflow is kept
-# only for manual raw-binary builds and can safely be deleted.
-name: Release (manual, deprecated)
-
+name: Release
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
-    name: Build and Release
-    runs-on: ubuntu-latest
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, archive: dusty_Linux_x86_64 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, archive: dusty_Linux_arm64 }
+          - { os: macos-latest, target: x86_64-apple-darwin, archive: dusty_Darwin_x86_64 }
+          - { os: macos-latest, target: aarch64-apple-darwin, archive: dusty_Darwin_arm64 }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, archive: dusty_Windows_x86_64 }
+          - { os: windows-latest, target: aarch64-pc-windows-msvc, archive: dusty_Windows_arm64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCHIVE: ${{ matrix.archive }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          go-version: 'stable'
-
-      - name: Run tests
-        run: go test -v ./...
-
-      - name: Build binaries
+          targets: ${{ matrix.target }}
+      - run: cargo test --locked
+      - name: Build and archive
         run: |
-          # Linux
-          GOOS=linux GOARCH=amd64 go build -o dusty-linux-amd64 -ldflags="-s -w"
-          GOOS=linux GOARCH=arm64 go build -o dusty-linux-arm64 -ldflags="-s -w"
-
-          # macOS
-          GOOS=darwin GOARCH=amd64 go build -o dusty-darwin-amd64 -ldflags="-s -w"
-          GOOS=darwin GOARCH=arm64 go build -o dusty-darwin-arm64 -ldflags="-s -w"
-
-          # Windows
-          GOOS=windows GOARCH=amd64 go build -o dusty-windows-amd64.exe -ldflags="-s -w"
-          GOOS=windows GOARCH=arm64 go build -o dusty-windows-arm64.exe -ldflags="-s -w"
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v1
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then export DUSTY_VERSION="${GITHUB_REF_NAME#v}"; fi
+          cargo build --release --locked --target "$TARGET"
+          mkdir -p package dist
+          cp README.md LICENSE package/
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp "target/$TARGET/release/dusty.exe" package/
+            (cd package && 7z a "../dist/$ARCHIVE.zip" dusty.exe README.md LICENSE)
+          else
+            cp "target/$TARGET/release/dusty" package/
+            tar -czf "dist/$ARCHIVE.tar.gz" -C package dusty README.md LICENSE
+          fi
+      - uses: actions/upload-artifact@v4
         with:
-          files: |
-            dusty-linux-amd64
-            dusty-linux-arm64
-            dusty-darwin-amd64
-            dusty-darwin-arm64
-            dusty-windows-amd64.exe
-            dusty-windows-arm64.exe
-          generate_release_notes: true
+          name: ${{ matrix.archive }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish archives and checksums
+        working-directory: dist
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum dusty_*.tar.gz dusty_*.zip > checksums.txt
+          args=()
+          if [[ "$TAG" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$TAG" --verify-tag --generate-notes --title "Dusty $TAG" "${args[@]}" dusty_*.tar.gz dusty_*.zip checksums.txt

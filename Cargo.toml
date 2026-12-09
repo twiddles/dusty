@@ -1,0 +1,37 @@
+[package]
+name = "dusty"
+version = "0.7.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Interactive terminal disk usage analyzer"
+license = "MIT"
+repository = "https://github.com/twiddles/dusty"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.29"
+regex = "1"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_29", "unstable-rendered-line-info"] }
+rayon = "1"
+unicode-segmentation = "1"
+unicode-width = "0.2"
+
+[target.'cfg(unix)'.dependencies]
+cap-fs-ext = "4"
+cap-std = "4"
+rustix = { version = "1", features = ["fs"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+jiff = "0.2"
+percent-encoding = "2"
+
+[target.'cfg(windows)'.dependencies]
+dunce = "1"
+windows = { version = "0.62", features = ["Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+strip = true
+lto = "thin"

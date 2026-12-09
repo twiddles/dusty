@@ -2,7 +2,7 @@
 
 **D**irectory **U**sage **ST**atistics s**Y**stem
 
-A fast, safe, terminal-based directory size analyzer — like `ncdu` or TreeSize, built with Go and Bubble Tea. Scan a directory, see where the space went, and reclaim it without leaving the terminal.
+A fast, safe, terminal-based directory size analyzer — like `ncdu` or TreeSize, written in Rust. Scan a directory, see where the space went, and reclaim it without leaving the terminal.
 
 ## Screenshot
 
@@ -10,8 +10,11 @@ A fast, safe, terminal-based directory size analyzer — like `ncdu` or TreeSize
 
 ## Features
 
-- **Parallel scanning** — a bounded worker pool reads directories concurrently (25–70× faster than a sequential walk in our benchmarks); metadata is reused straight from the directory read where the OS provides it (free on Windows), elsewhere one `lstat` per file
-- **Safe by default** — symlinks, junctions and other reparse points are never followed: no cycles, no double counting, and deletes can never reach outside the scanned tree
+- **Find large files** — press `/` to rank files across the current directory and its subdirectories. Type part of a name or path to narrow the list, then press Enter to reveal the file in its folder.
+- **Quick terminal report** — `dusty --top 20 ~/Downloads` prints a ranked list with relative paths and IEC sizes, including when piped.
+- **Read-only exploration** — `--read-only` disables trash and permanent deletion throughout an interactive session.
+- **Parallel scanning** — a bounded Rayon worker pool reads directories concurrently and uses metadata from the directory listing where the OS provides it
+- **Safe by default** — symlinks, junctions and other reparse points appear as leaves. Dusty rechecks the path and entry type before deleting a selection
 - **Delete to trash** — `d` moves items to the Recycle Bin (Windows) / Trash (macOS, freedesktop.org spec on Linux); `D` deletes permanently, and large permanent deletes require typing the item's name
 - **Live scan progress** — smooth spinner, live file/dir/byte counters, the directory currently being read, and the largest completed items so far
 - **Readable bars** — size bars scale to the largest sibling with ⅛-cell resolution, so relative sizes stay visible even in flat directories
@@ -28,19 +31,21 @@ A fast, safe, terminal-based directory size analyzer — like `ncdu` or TreeSize
 
 Grab the archive for your platform from the [Releases page](https://github.com/twiddles/dusty/releases) (e.g. `dusty_Linux_x86_64.tar.gz`, `dusty_Darwin_arm64.tar.gz`, `dusty_Windows_x86_64.zip`).
 
-**Linux/macOS:**
+**Linux x86_64**
+
 ```bash
 curl -L https://github.com/twiddles/dusty/releases/latest/download/dusty_Linux_x86_64.tar.gz | tar -xz dusty
 sudo mv dusty /usr/local/bin/
 ```
 
-**Windows:**
+**Windows**
+
 Download the `.zip`, extract `dusty.exe`, and add it to your PATH.
 
-### Install with Go
+### Install with Cargo
 
 ```bash
-go install github.com/twiddles/dusty@latest
+cargo install --locked --git https://github.com/twiddles/dusty.git dusty
 ```
 
 ### Build from Source
@@ -48,8 +53,11 @@ go install github.com/twiddles/dusty@latest
 ```bash
 git clone https://github.com/twiddles/dusty.git
 cd dusty
-go build -o dusty
+cargo build --release --locked
+./target/release/dusty --read-only ~/Documents
 ```
+
+On macOS or Linux, `make build` also copies the release binary to the project root. Run it with `./dusty ~/Documents`.
 
 ## Usage
 
@@ -59,6 +67,8 @@ dusty ~/Documents         # scan a specific directory
 dusty --exclude node_modules --exclude .git ~/projects
 dusty --no-hidden ~       # skip dot-files and dot-directories
 dusty --threads 64 /mnt/nas   # more concurrent reads for high-latency storage
+dusty --read-only ~/Documents
+dusty --top 20 --exclude .git ~/projects
 dusty --version
 ```
 
@@ -68,7 +78,9 @@ dusty --version
 |------|--------|
 | `--exclude <glob>` | Skip entries whose name matches the glob (repeatable) |
 | `--no-hidden` | Skip hidden (dot-prefixed) files and directories |
-| `--threads <n>` | Max concurrent directory reads (default: 4×CPU; try 64+ for network drives, 2–4 for spinning disks) |
+| `--threads <n>` | Max concurrent directory reads (default 4×CPU, capped at 128. Try 64+ for network drives, 2–4 for spinning disks) |
+| `--read-only` | Browse with deletion disabled |
+| `--top <n>` | Print the largest N scanned regular files recursively, then exit. Unreadable entries produce a partial report and exit status 1 |
 | `--version` | Print version and exit |
 
 ### Keyboard Controls
@@ -85,26 +97,27 @@ dusty --version
 | `D` | Delete permanently (large items require typing the name) |
 | `s` | Sort by size (press again to reverse) |
 | `n` | Sort by name (press again to reverse) |
-| `r` | Rescan the current directory |
+| `/` | Find the largest files under the current directory |
+| `r` | Rescan the current directory and show the change in size and item count |
+| `Esc` during a rescan | Cancel and return to the previous listing and selection |
 | `?` | Help overlay |
 | Mouse wheel | Scroll |
 | `q` / `Ctrl+C` | Quit |
 
+The finder shows up to 100 results in descending size order. The search matches relative paths case-insensitively and uses the existing scan. Use the arrows or page keys to select a result, Enter to reveal it, Esc to return, or Ctrl+U to clear the query.
+
 ### Reading the display
 
-```
-▸  285.4 MiB  23.1% ▕█████████▎ ▏    1,204  node_modules/
-```
+The browser lists names first. Wider terminals add descendant counts, each entry's share of the current directory, and a bar scaled to the largest sibling. The arrow beside a column heading indicates the sort order. A trailing `/` marks directories, `@` marks links, and `!` marks unreadable content.
 
-size · percent of parent · bar relative to the largest sibling · item count · name.
-Marks: `/` directory · `@` symlink (not followed) · `!` unreadable.
+When scan filters skip entries or a read fails, the summary shows the scanned size and the number of excluded or unreadable entries. An excluded directory counts once. Moving or deleting a directory affects its entire contents. Dusty shows this in the confirmation and requires the directory name for permanent deletion when the scan was partial.
 
 ## Technical Details
 
-- **Language**: Go 1.24+
-- **UI**: [Bubble Tea](https://github.com/charmbracelet/bubbletea) + [Lip Gloss](https://github.com/charmbracelet/lipgloss)
-- **Scanner**: bounded-concurrency directory walker; every directory is scanned by exactly one goroutine and progress is published only through atomic counters and immutable snapshots, so the UI and scanner share no mutable state
-- **Memory**: nodes store base names only (full paths are reconstructed on demand), keeping large trees cheap
+- Rust 1.88 or later, built with Cargo.
+- Ratatui renders the terminal interface and Crossterm handles keyboard, mouse and resize events.
+- A fixed-size Rayon pool scans directory handles. The interface reads progress counters and the five largest completed entries while workers build the tree.
+- Each node stores its base name. The browser reconstructs paths on demand and retains each visited directory's cursor.
 
 ## Limitations
 
@@ -122,16 +135,14 @@ Dusty aims to be small, safe and fast — not WizTree. Raw MFT parsing, archive 
 ```bash
 make build        # Build for current platform
 make test         # Run tests
-make lint         # Format and vet
+make lint         # Check formatting and run Clippy
 make help         # All targets
 ```
 
-Releases are cut by GoReleaser on `v*` tags (`.github/workflows/goreleaser.yml`).
+Tagging a release with `vX.Y.Z` builds archives and SHA-256 checksums for Linux, macOS and Windows on x86_64 and ARM64. A manual run of the release workflow builds downloadable artifacts.
+
+For a local cross-build, install the Rust target, its linker and its platform SDK, then run `cargo build --locked --release --target <triple>`. The `make build-all` target accepts a space-separated `TARGETS` override.
 
 ## License
 
 MIT License — see [LICENSE](LICENSE).
-
-## Credits
-
-Built with [Bubble Tea](https://github.com/charmbracelet/bubbletea) and [Lip Gloss](https://github.com/charmbracelet/lipgloss) by Charm.
