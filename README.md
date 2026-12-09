@@ -1,148 +1,106 @@
 # Dusty
 
-**D**irectory **U**sage **ST**atistics s**Y**stem
+Dusty is a terminal disk usage analyzer for macOS, Linux, and Windows. Open a directory to see which folders take up the most space, or print a list of the largest files anywhere beneath it.
 
-A fast, safe, terminal-based directory size analyzer — like `ncdu` or TreeSize, written in Rust. Scan a directory, see where the space went, and reclaim it without leaving the terminal.
-
-## Screenshot
-
-![Dusty in action](screenshot.png)
-
-## Features
-
-- **Find large files** — press `/` to rank files across the current directory and its subdirectories. Type part of a name or path to narrow the list, then press Enter to reveal the file in its folder.
-- **Quick terminal report** — `dusty --top 20 ~/Downloads` prints a ranked list with relative paths and IEC sizes, including when piped.
-- **Read-only exploration** — `--read-only` disables trash and permanent deletion throughout an interactive session.
-- **Parallel scanning** — a bounded Rayon worker pool reads directories concurrently and uses metadata from the directory listing where the OS provides it
-- **Safe by default** — symlinks, junctions and other reparse points appear as leaves. Dusty rechecks the path and entry type before deleting a selection
-- **Delete to trash** — `d` moves items to the Recycle Bin (Windows) / Trash (macOS, freedesktop.org spec on Linux); `D` deletes permanently, and large permanent deletes require typing the item's name
-- **Live scan progress** — smooth spinner, live file/dir/byte counters, the directory currently being read, and the largest completed items so far
-- **Readable bars** — size bars scale to the largest sibling with ⅛-cell resolution, so relative sizes stay visible even in flat directories
-- **Item counts** — every directory shows its cumulative number of descendants
-- **ncdu-style keymap** — paging, `g`/`G`, sort by size or name with same-key reversal, rescan, help overlay, mouse wheel
-- **Error visibility** — unreadable directories are marked with `!` and counted in the header instead of silently shown as empty
-- **Adapts to your terminal** — light and dark color schemes, responsive layout, name truncation, cursor marker that survives `NO_COLOR`
-- **Human-readable IEC sizes** — B, KiB, MiB, GiB, TiB (the math is base-1024, so the labels say so)
-- **Honest accounting** — on Linux/macOS sizes are allocated disk usage (`st_blocks`, like `du`), so sparse files and `/proc` pseudo-files don't inflate totals; Windows uses apparent size
-
-## Installation
-
-### Download Pre-built Binary (Recommended)
-
-Grab the archive for your platform from the [Releases page](https://github.com/twiddles/dusty/releases) (e.g. `dusty_Linux_x86_64.tar.gz`, `dusty_Darwin_arm64.tar.gz`, `dusty_Windows_x86_64.zip`).
-
-**Linux x86_64**
-
-```bash
-curl -L https://github.com/twiddles/dusty/releases/latest/download/dusty_Linux_x86_64.tar.gz | tar -xz dusty
-sudo mv dusty /usr/local/bin/
+```sh
+dusty --read-only .    # Browse the current directory with deletion disabled
+dusty --top 10 .       # Print its ten largest files and exit
 ```
 
-**Windows**
+![Dusty listing directory names, sizes, item counts, and each entry’s share of disk usage](screenshot.png)
 
-Download the `.zip`, extract `dusty.exe`, and add it to your PATH.
+## What's new
 
-### Install with Cargo
+**v0.8.0** is the first release of the Rust rewrite. The browser now puts file names first and shows more columns as the terminal widens. [Release and downloads](https://github.com/twiddles/dusty/releases/tag/v0.8.0)
 
-```bash
-cargo install --locked --git https://github.com/twiddles/dusty.git dusty
+- **Find large files across folders.** Press `/`, type part of a name or path, and press Enter to select a match in its folder. For a report you can pipe or save, use `--top N`.
+- **See what changed since the last scan.** Press `r` to compare the current folder’s size and item count with the previous scan. Esc cancels a rescan and keeps your listing and selection.
+- **Control what can be deleted.** Use `--read-only` to turn off both deletion commands. In a writable session, Dusty asks you to type the name before permanently deleting a directory with excluded or unreadable contents.
+- **Recognize the path in an error.** If you pass a file where Dusty expects a directory, the message shows the path as you typed it, including on Windows.
+
+## Install
+
+Download and extract the archive for your operating system and processor. Each release includes SHA-256 checksums.
+
+| Platform | x86-64 (Intel or AMD) | ARM64 |
+| --- | --- | --- |
+| macOS | [Intel Mac](https://github.com/twiddles/dusty/releases/latest/download/dusty_Darwin_x86_64.tar.gz) | [Apple silicon](https://github.com/twiddles/dusty/releases/latest/download/dusty_Darwin_arm64.tar.gz) |
+| Linux | [x86-64 tar.gz](https://github.com/twiddles/dusty/releases/latest/download/dusty_Linux_x86_64.tar.gz) | [ARM64 tar.gz](https://github.com/twiddles/dusty/releases/latest/download/dusty_Linux_arm64.tar.gz) |
+| Windows | [x86-64 zip](https://github.com/twiddles/dusty/releases/latest/download/dusty_Windows_x86_64.zip) | [ARM64 zip](https://github.com/twiddles/dusty/releases/latest/download/dusty_Windows_arm64.zip) |
+
+From the extracted folder, run `./dusty --read-only ~/Downloads` on macOS or Linux. In Windows PowerShell, run `.\dusty.exe --read-only "$HOME\Downloads"`. To use `dusty` from any directory, put the executable in a directory on your `PATH`.
+
+If you have Rust 1.88 or later, you can install the release with Cargo.
+
+```sh
+cargo install --locked --git https://github.com/twiddles/dusty.git --tag v0.8.0 dusty
 ```
 
-### Build from Source
+## Explore a directory
 
-```bash
+Run `dusty` to scan the current directory, or supply a path. During the scan, Dusty shows file and directory counts, bytes scanned, and the largest entries found so far. The browser opens with the largest entries first.
+
+| Key | In the browser |
+| --- | --- |
+| ↑ / ↓ or `k` / `j` | Move the selection. The mouse wheel also scrolls. |
+| Enter, →, or `l` | Open the selected directory. |
+| Backspace, ←, or `h` | Go to the parent directory. Use `~` to return to the scan root. |
+| PgUp / PgDn | Move one page. Use Home / End or `g` / `G` for the first or last entry. |
+| `s` / `n` | Sort by size or name. Press the same key again to reverse the order. |
+| `/` | Search the scanned files beneath the current directory. |
+| `r` | Rescan the current directory. |
+| `d` | Move the selection to Trash or the Windows Recycle Bin after confirmation. |
+| `D` | Permanently delete the selection after confirmation. |
+| `?` | Show keyboard shortcuts. |
+| `q` or Ctrl+C | Quit. |
+
+The finder shows up to 100 files in descending size order. It matches relative paths case-insensitively, so a folder name can narrow the results too. Use ↑ and ↓ to choose a result, Enter to reveal it, Ctrl+U to clear the query, or Esc to return.
+
+## Reports and scan filters
+
+To find the largest files in a project while skipping dependencies and Git history, run this from its root.
+
+```sh
+dusty --top 20 --exclude node_modules --exclude .git .
+```
+
+The report prints one size and relative path per line, largest first. If entries are unreadable, Dusty prints the available results, reports the partial scan on stderr, and exits with status 1.
+
+| Option | Effect |
+| --- | --- |
+| `--top N` | Print up to N regular files recursively and exit. N must be positive. |
+| `--exclude GLOB` | Skip matching file or directory names at any depth. Repeat for more patterns and quote wildcards, e.g. `--exclude '*.tmp'`. |
+| `--no-hidden` | Skip names that begin with a dot. |
+| `--threads N` | Set the maximum concurrent directory reads. The default is four times the available CPU count, capped at 128. |
+| `--read-only` | Disable both trash and permanent deletion in the browser. |
+| `--help` / `--version` | Show command help / print the version. |
+
+## Reading the totals
+
+On macOS and Linux, Dusty measures allocated disk space. On Windows, it measures logical file size, so a sparse or compressed file can appear larger than the space it occupies on disk. Sizes use binary units such as KiB and MiB. Each hard link counts separately.
+
+A directory’s item count includes all scanned descendants. On wider screens, **% dir** shows the entry’s share of its parent’s size, while the bar compares it with the largest sibling. A trailing `/` marks a directory and `@` marks a link. The scanner treats symlinks and Windows junctions as leaves. Entries marked `!` have unreadable content.
+
+When entries are excluded or unreadable, the header shows the **Scanned** total and the excluded and unreadable counts. An excluded directory counts once.
+
+### Deleting from a partial scan
+
+Deleting a directory affects **everything inside it**, including entries hidden by a scan filter. Dusty requires you to type the selected name before permanent deletion if any of its contents were excluded or unreadable. The same confirmation applies to selections larger than 1 GiB or with more than 5,000 descendants.
+
+To keep an item recoverable, use `d`. On macOS and Linux, the item must be on the same volume as the Trash directory. On Windows, the volume must have a Recycle Bin.
+
+## Build from source
+
+With Rust 1.88 or later installed, clone the repository and build the release binary.
+
+```sh
 git clone https://github.com/twiddles/dusty.git
 cd dusty
 cargo build --release --locked
-./target/release/dusty --read-only ~/Documents
 ```
 
-On macOS or Linux, `make build` also copies the release binary to the project root. Run it with `./dusty ~/Documents`.
-
-## Usage
-
-```bash
-dusty                     # scan the current directory
-dusty ~/Documents         # scan a specific directory
-dusty --exclude node_modules --exclude .git ~/projects
-dusty --no-hidden ~       # skip dot-files and dot-directories
-dusty --threads 64 /mnt/nas   # more concurrent reads for high-latency storage
-dusty --read-only ~/Documents
-dusty --top 20 --exclude .git ~/projects
-dusty --version
-```
-
-### Flags
-
-| Flag | Effect |
-|------|--------|
-| `--exclude <glob>` | Skip entries whose name matches the glob (repeatable) |
-| `--no-hidden` | Skip hidden (dot-prefixed) files and directories |
-| `--threads <n>` | Max concurrent directory reads (default 4×CPU, capped at 128. Try 64+ for network drives, 2–4 for spinning disks) |
-| `--read-only` | Browse with deletion disabled |
-| `--top <n>` | Print the largest N scanned regular files recursively, then exit. Unreadable entries produce a partial report and exit status 1 |
-| `--version` | Print version and exit |
-
-### Keyboard Controls
-
-| Key | Action |
-|-----|--------|
-| `↑` / `k`, `↓` / `j` | Move cursor |
-| `→` / `Enter` / `l` | Enter selected directory |
-| `←` / `Backspace` / `h` | Go back to parent directory |
-| `PgUp` / `PgDn` | Page up / down |
-| `g` / `Home`, `G` / `End` | Jump to top / bottom |
-| `~` | Jump back to the scan root |
-| `d` | Move selected item to trash (with confirmation) |
-| `D` | Delete permanently (large items require typing the name) |
-| `s` | Sort by size (press again to reverse) |
-| `n` | Sort by name (press again to reverse) |
-| `/` | Find the largest files under the current directory |
-| `r` | Rescan the current directory and show the change in size and item count |
-| `Esc` during a rescan | Cancel and return to the previous listing and selection |
-| `?` | Help overlay |
-| Mouse wheel | Scroll |
-| `q` / `Ctrl+C` | Quit |
-
-The finder shows up to 100 results in descending size order. The search matches relative paths case-insensitively and uses the existing scan. Use the arrows or page keys to select a result, Enter to reveal it, Esc to return, or Ctrl+U to clear the query.
-
-### Reading the display
-
-The browser lists names first. Wider terminals add descendant counts, each entry's share of the current directory, and a bar scaled to the largest sibling. The arrow beside a column heading indicates the sort order. A trailing `/` marks directories, `@` marks links, and `!` marks unreadable content.
-
-When scan filters skip entries or a read fails, the summary shows the scanned size and the number of excluded or unreadable entries. An excluded directory counts once. Moving or deleting a directory affects its entire contents. Dusty shows this in the confirmation and requires the directory name for permanent deletion when the scan was partial.
-
-## Technical Details
-
-- Rust 1.88 or later, built with Cargo.
-- Ratatui renders the terminal interface and Crossterm handles keyboard, mouse and resize events.
-- A fixed-size Rayon pool scans directory handles. The interface reads progress counters and the five largest completed entries while workers build the tree.
-- Each node stores its base name. The browser reconstructs paths on demand and retains each visited directory's cursor.
-
-## Limitations
-
-- Hard links are counted once per link (no inode deduplication)
-- On Windows, sizes are apparent (logical) sizes — sparse or NTFS-compressed files may show larger than the space they occupy; on Linux/macOS allocated disk usage is reported instead
-- Trash requires the target to be on the same volume as the trash directory on macOS/Linux; cross-volume items report a clear error and can be deleted permanently with `D`
-- On Windows volumes without a Recycle Bin (network drives, some removable media), `d` refuses rather than silently deleting — use `D` there
-
-## Non-goals
-
-Dusty aims to be small, safe and fast — not WizTree. Raw MFT parsing, archive browsing, export formats, config files and treemaps are intentionally out of scope.
-
-## Development
-
-```bash
-make build        # Build for current platform
-make test         # Run tests
-make lint         # Check formatting and run Clippy
-make help         # All targets
-```
-
-Tagging a release with `vX.Y.Z` builds archives and SHA-256 checksums for Linux, macOS and Windows on x86_64 and ARM64. A manual run of the release workflow builds downloadable artifacts.
-
-For a local cross-build, install the Rust target, its linker and its platform SDK, then run `cargo build --locked --release --target <triple>`. The `make build-all` target accepts a space-separated `TARGETS` override.
+Run `./target/release/dusty` on macOS or Linux, or `.\target\release\dusty.exe` in PowerShell. On macOS and Linux, `make build` also places a copy at `./dusty`. Use `make test` for the test suite and `make lint` for Clippy and formatting checks.
 
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+[MIT](LICENSE)
