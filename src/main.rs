@@ -134,7 +134,7 @@ fn run(cli: Cli, options: scan::Options) -> io::Result<()> {
     if !path.is_dir() {
         return Err(io::Error::other(format!(
             "{} is not a directory",
-            path.display()
+            cli.path.display()
         )));
     }
     let root = fs::open_root(&path)?;

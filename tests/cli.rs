@@ -33,13 +33,17 @@ fn invalid_cli_and_invalid_paths_have_distinct_exit_codes() {
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("file");
     std::fs::write(&file, []).unwrap();
-    for path in [file, temp.path().join("missing")] {
+    for path in [
+        file,
+        temp.path().join("./file"),
+        temp.path().join("missing"),
+    ] {
         let error = run(&["-threads=1", "-no-hidden", "--", path.to_str().unwrap()]);
         assert_eq!(error.status.code(), Some(1));
+        let stderr = String::from_utf8(error.stderr).unwrap();
         assert!(
-            String::from_utf8(error.stderr)
-                .unwrap()
-                .contains(&*path.to_string_lossy())
+            stderr.contains(&*path.to_string_lossy()),
+            "{path:?} produced {stderr:?}"
         );
     }
 }
